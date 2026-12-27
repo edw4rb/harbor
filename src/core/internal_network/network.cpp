@@ -42,6 +42,7 @@ namespace Network {
 namespace {
 
 enum class CallType {
+    Connect,
     Send,
     Other,
 };
@@ -133,6 +134,11 @@ Errno TranslateNativeError(int e, CallType call_type = CallType::Other) {
     case WSAENOTCONN:
         return Errno::NOTCONN;
     case WSAEWOULDBLOCK:
+        if (call_type == CallType::Connect) {
+            // Winsock yields WSAEWOULDBLOCK from a non-blocking `connect` where Unix
+            // systems, and actual Switches, yield EINPROGRESS.
+            return Errno::INPROGRESS;
+        }
         return Errno::AGAIN;
     case WSAECONNREFUSED:
         return Errno::CONNREFUSED;
@@ -637,6 +643,7 @@ int TranslateTypeToNative(Type type) {
     NETWORK_PROTOCOL_TRANSLATE_ELEM(UDPLITE)
 #elif defined(_WIN32)
 #define NETWORK_PROTOCOL_TRANSLATE_LIST \
+    NETWORK_PROTOCOL_TRANSLATE_ELEM(IP) \
     /*NETWORK_PROTOCOL_TRANSLATE_ELEM(HOPOPTS)*/ \
     NETWORK_PROTOCOL_TRANSLATE_ELEM(ICMP) \
     NETWORK_PROTOCOL_TRANSLATE_ELEM(IGMP) \
@@ -667,6 +674,7 @@ int TranslateTypeToNative(Type type) {
     NETWORK_PROTOCOL_TRANSLATE_ELEM(SCTP)
 #else
 #define NETWORK_PROTOCOL_TRANSLATE_LIST \
+    NETWORK_PROTOCOL_TRANSLATE_ELEM(IP) \
     NETWORK_PROTOCOL_TRANSLATE_ELEM(TCP) \
     NETWORK_PROTOCOL_TRANSLATE_ELEM(UDP) \
     NETWORK_PROTOCOL_TRANSLATE_ELEM(SCTP)
@@ -973,7 +981,7 @@ Errno Socket::Connect(SockAddrIn addr_in) {
         return Errno::SUCCESS;
     }
 
-    return GetAndLogLastError();
+    return GetAndLogLastError(CallType::Connect);
 }
 
 std::pair<SockAddrIn, Errno> Socket::GetPeerName() {

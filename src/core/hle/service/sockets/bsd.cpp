@@ -2644,6 +2644,40 @@ bool BSD_USA::RunSelfCheck() {
         check(e0 == Errno::SUCCESS && b->Get(f0)->is_datagram && fr == -1 && er == Errno::NOENT,
               "type 0 + SOCK_CLOEXEC is DGRAM; bsd:u refuses RAW TCP with ENOENT");
     }
+    {
+        // TCP connect: blocking completes cleanly (never EAGAIN); non-blocking returns SUCCESS or
+        // EINPROGRESS (never EAGAIN).
+        constexpr u32 SockStream = 1;
+        constexpr u32 IpTcp = 6;
+        const auto [fl, el] = OpSocket(*b, false, AfInet, SockStream, IpTcp);
+        const Errno bl = OpBind(*b, fl, v4(loopback, 0));
+        const Errno ll = fl >= 0 ? Translate(b->Get(fl)->socket->Listen(4)) : Errno::BADF;
+        const u16 listen_port = port_of(*b, fl);
+
+        const auto [fc_blk, ec_blk] = OpSocket(*a, false, AfInet, SockStream, IpTcp);
+        ParkSlot slot_blk;
+        Outcome r_blk;
+        for (int i = 0; i < 200 && !r_blk; ++i) {
+            r_blk = OpConnect(*a, fc_blk, v4(loopback, listen_port), slot_blk);
+            if (!r_blk) {
+                std::this_thread::sleep_for(DeferralHeartbeat);
+            }
+        }
+
+        const auto [fc_nb, ec_nb] =
+            OpSocket(*a, false, AfInet, SockStream | GuestSockNonBlock, IpTcp);
+        ParkSlot slot_nb;
+        const auto r_nb = OpConnect(*a, fc_nb, v4(loopback, listen_port), slot_nb);
+        check(el == Errno::SUCCESS && bl == Errno::SUCCESS && ll == Errno::SUCCESS &&
+                  listen_port != 0 && ec_blk == Errno::SUCCESS && r_blk &&
+                  r_blk->second == Errno::SUCCESS && ec_nb == Errno::SUCCESS && r_nb &&
+                  (r_nb->second == Errno::SUCCESS || r_nb->second == Errno::INPROGRESS),
+              "TCP connect: blocking succeeds and non-blocking yields SUCCESS or EINPROGRESS "
+              "(never EAGAIN)");
+        a->Remove(fc_blk);
+        a->Remove(fc_nb);
+        b->Remove(fl);
+    }
 
     LOG_INFO(Service, "bsd self-check: {} passed, {} failed", passed, failed);
     return failed == 0;
