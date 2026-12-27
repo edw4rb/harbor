@@ -153,7 +153,21 @@ jobs:
       - name: Clean-container portability smoke test
         run: |
           set -euo pipefail
-          docker run --rm -v "$PWD/dist-out:/out:ro" public.ecr.aws/ubuntu/ubuntu:24.04 bash -euo pipefail -c "
+          IMAGE=""
+          for candidate in \
+            mcr.microsoft.com/mirror/docker/library/ubuntu:24.04 \
+            public.ecr.aws/ubuntu/ubuntu:24.04 \
+            ubuntu:24.04; do
+            if docker pull "$candidate"; then
+              IMAGE="$candidate"
+              break
+            fi
+          done
+          if [ -z "$IMAGE" ]; then
+            echo "Failed to pull Ubuntu 24.04 smoke-test image from all mirrors" >&2
+            exit 1
+          fi
+          docker run --rm -v "$PWD/dist-out:/out:ro" "$IMAGE" bash -euo pipefail -c "
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -qq && apt-get install -y -qq --no-install-recommends \
               zstd libgl1 libegl1 libopengl0 libglx0 libvulkan1 libx11-6 libxcb1 libxext6 \

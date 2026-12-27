@@ -140,7 +140,7 @@ hdiutil create \
   -fs HFS+ \
   -volname "Harbor ${TAG}" \
   -ov \
-  -format UDRW \
+  -type UDIF \
   "$RW_DMG"
 hdiutil attach "$RW_DMG" -mountpoint "$MOUNT_POINT" -nobrowse -noautoopen -noverify
 trap 'hdiutil detach "$MOUNT_POINT" -force >/dev/null 2>&1 || true; rm -rf "$STAGE_ROOT"' EXIT
