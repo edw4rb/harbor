@@ -115,6 +115,10 @@ public:
         return true;
     }
 
+    [[nodiscard]] bool SanitizeFloatTextureUploads() const noexcept {
+        return sanitize_float_texture_uploads;
+    }
+
     [[nodiscard]] VkBuffer GetTemporaryBuffer(size_t needed_size);
 
     struct ResolveShadow {
@@ -188,6 +192,7 @@ public:
     std::vector<MsaaScratchImage> msaa_scratch_images;
     ::Common::unordered_map<VkImage, ResolveShadow> resolve_shadows;
     std::vector<std::pair<u64, ResolveShadow>> pending_resolve_shadows;
+    bool sanitize_float_texture_uploads = false;
 };
 
 class Framebuffer {

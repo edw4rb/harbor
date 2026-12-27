@@ -135,6 +135,10 @@ public:
         return false;
     }
 
+    [[nodiscard]] bool SanitizeFloatTextureUploads() const noexcept {
+        return false;
+    }
+
     bool HasBrokenTextureViewFormats() const noexcept {
         return has_broken_texture_view_formats;
     }

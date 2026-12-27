@@ -26,6 +26,7 @@ add_executable(tests
     video_core/memory_tracker.cpp
     video_core/render_pass_attachment.cpp
     video_core/memory_budget.cpp
+    video_core/texture_cache_nonfinite.cpp
     input_common/calibration_configuration_job.cpp
 )
 
@@ -41,7 +42,11 @@ add_executable(texture_cache_stride_selftest
     ../harbor_setup/vma_impl.cpp
 )
 set_source_files_properties(../harbor_setup/vma_impl.cpp PROPERTIES COMPILE_OPTIONS -w)
-target_link_libraries(texture_cache_stride_selftest PRIVATE common "$<LINK_GROUP:RESCAN,core,video_core,audio_core,hid_core,frontend_common>")
+if (MSVC)
+    target_link_libraries(texture_cache_stride_selftest PRIVATE common core video_core audio_core hid_core frontend_common)
+else()
+    target_link_libraries(texture_cache_stride_selftest PRIVATE common "$<LINK_GROUP:RESCAN,core,video_core,audio_core,hid_core,frontend_common>")
+endif()
 add_test(NAME texture_cache_stride_selftest COMMAND texture_cache_stride_selftest)
 
 # needed for vma

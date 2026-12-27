@@ -1175,7 +1175,8 @@ void TextureCache<P>::UploadImageContents(Image& image, StagingBuffer& staging) 
         const auto copies = UnswizzleImage(*gpu_memory, gpu_addr, image.info, swizzle_data, mapped_span);
         // Games render to images whose guest memory still holds unrelated data. Read as
         // floats it can contain NaNs, which spread to every texel that is filtered with them.
-        if (HasNonFiniteTexels(image.info.format, swizzle_data)) {
+        if (runtime.SanitizeFloatTextureUploads() &&
+            HasNonFiniteTexels(image.info.format, mapped_span)) {
             ClearNonFiniteTexels(image.info.format, mapped_span);
         }
         image.UploadMemory(staging, copies);

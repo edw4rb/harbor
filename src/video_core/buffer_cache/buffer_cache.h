@@ -963,10 +963,19 @@ void BufferCache<P>::BindHostGraphicsUniformBuffer(size_t stage, u32 index, u32 
             return alignment > 1 && (offset % alignment) != 0;
         }
     }();
-    const bool use_fast_buffer = needs_alignment_stream
-        || (has_host_buffer && size <= channel_state->uniform_buffer_skip_cache_size
-            && !memory_tracker.IsRegionGpuModified(device_addr, size))
-        || (has_host_buffer && NeedsFreshUniformStream(buffer, device_addr, size));
+    bool synchronized = false;
+    bool cache_hit = false;
+    bool use_fast_buffer = needs_alignment_stream ||
+        (has_host_buffer && size <= channel_state->uniform_buffer_skip_cache_size &&
+         !memory_tracker.IsRegionGpuModified(device_addr, size));
+    if constexpr (!IS_OPENGL) {
+        if (!use_fast_buffer && has_host_buffer && runtime.HasStaleUniformReads()) {
+            cache_hit = SynchronizeBuffer(buffer, device_addr, size);
+            synchronized = true;
+            use_fast_buffer = buffer.HasPendingCopy(offset, size) &&
+                              !memory_tracker.IsRegionGpuModified(device_addr, size);
+        }
+    }
     if (use_fast_buffer) {
         if constexpr (IS_OPENGL) {
             if (runtime.HasFastBufferSubData()) {
@@ -993,7 +1002,7 @@ void BufferCache<P>::BindHostGraphicsUniformBuffer(size_t stage, u32 index, u32 
         return;
     }
     // Classic cached path
-    if (SynchronizeBuffer(buffer, device_addr, size)) {
+    if (synchronized ? cache_hit : SynchronizeBuffer(buffer, device_addr, size)) {
         ++channel_state->uniform_cache_hits[0];
     }
     // Skip binding if it's not needed and if the bound buffer is not the fast version
@@ -1210,9 +1219,16 @@ void BufferCache<P>::BindHostComputeUniformBuffers() {
                 return alignment > 1 && (offset % alignment) != 0;
             }
         }();
+        bool synchronized = false;
         if constexpr (!IS_OPENGL) {
-            if (needs_alignment_stream ||
-                (has_host_buffer && NeedsFreshUniformStream(buffer, binding.device_addr, size))) {
+            bool use_fast_buffer = needs_alignment_stream;
+            if (!use_fast_buffer && has_host_buffer && runtime.HasStaleUniformReads()) {
+                SynchronizeBuffer(buffer, binding.device_addr, size);
+                synchronized = true;
+                use_fast_buffer = buffer.HasPendingCopy(offset, size) &&
+                                  !memory_tracker.IsRegionGpuModified(binding.device_addr, size);
+            }
+            if (use_fast_buffer) {
                 const std::span<u8> span =
                     runtime.BindMappedUniformBuffer(0, binding_index, size);
                 device_memory.ReadBlockUnsafe(binding.device_addr, span.data(), size);
@@ -1220,7 +1236,9 @@ void BufferCache<P>::BindHostComputeUniformBuffers() {
             }
         }
 
-        SynchronizeBuffer(buffer, binding.device_addr, size);
+        if (!synchronized) {
+            SynchronizeBuffer(buffer, binding.device_addr, size);
+        }
 
         buffer.MarkUsage(offset, size);
         if constexpr (NEEDS_BIND_UNIFORM_INDEX) {
@@ -1818,20 +1836,6 @@ bool BufferCache<P>::SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 si
         const std::span<BufferCopy> copies_span(copies.data(), copies.size());
         UploadMemory(buffer, total_size_bytes, largest_copy, copies_span);
         return false;
-    }
-}
-
-template <class P>
-bool BufferCache<P>::NeedsFreshUniformStream(Buffer& buffer, DAddr device_addr, u32 size) {
-    if constexpr (IS_OPENGL) {
-        return false;
-    } else {
-        if (!runtime.HasStaleUniformReads()) {
-            return false;
-        }
-        SynchronizeBuffer(buffer, device_addr, size);
-        return buffer.HasPendingCopy(buffer.Offset(device_addr), size) &&
-               !memory_tracker.IsRegionGpuModified(device_addr, size);
     }
 }
 
