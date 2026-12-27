@@ -3,6 +3,17 @@
 Only OpenPak's changes are listed; everything else is upstream Eden. `git log` stays the
 source of truth. Tags are `vX.Y.Z`; rc tags never build.
 
+## v0.4.4 — 2026-12-27
+
+- Fix Windows TCP `connect()` failing immediately with `EAGAIN` (guest errno 11) instead of `EINPROGRESS` (`src/core/internal_network/network.cpp`, `src/core/hle/service/sockets/bsd.cpp`): map Winsock `WSAEWOULDBLOCK` to `Errno::INPROGRESS` on `Socket::Connect()` so blocking connects (including `npns`/Penne) park properly and non-blocking connects return POSIX/Switch `EINPROGRESS` and record `pending_peer`. Also add `IPPROTO_IP` (`Protocol::IP`) to the Windows and fallback protocol translation lists to stop `assert Unimplemented protocol=0` on `getaddrinfo()`.
+- Fix empty-host `GetAddrInfo(nullptr, service, AI_PASSIVE)` lookups in `sfdnsres` (`src/core/hle/service/sockets/sfdnsres.cpp`, `openpak/prds#757`) by answering locally (`0.0.0.0` for `AI_PASSIVE`, `127.0.0.1` otherwise) while preserving `ai_socktype` and `ai_protocol`, unblocking Unreal Engine 5 UDP socket creation.
+- Fix Windows file moves failing when the source handle is still open (`#8`).
+- Avoid recording Vulkan commands when the guest unmaps memory in `vk_scheduler` (`#6`).
+- Fix Qualcomm/Adreno rendering bugs in Splatoon 3 and other titles (`#5`, `#7`, and follow-up polish):
+  - Sanitize NaN/Inf texels when loading `B10G11R11_FLOAT` and `R16G16B16A16_FLOAT` textures from guest memory, gated to Adreno drivers (Qualcomm proprietary and Turnip) with linear-span scanning and Catch2 unit tests.
+  - Avoid stale uniform buffer reads immediately after copies on Adreno (`HasStaleUniformReads`), deduplicate `SynchronizeBuffer` calls, and document the driver quirk in `docs/DriverBugs.md`.
+- Guard `LINK_GROUP:RESCAN` on `texture_cache_stride_selftest` behind `if (NOT MSVC)` so Catch2 test builds configure cleanly on Windows/MSVC.
+
 ## v0.4.3 — 2026-12-21
 
 - Fix macOS ARM64 DMG packaging (`scripts/harbor/bundle-macos.sh`) hitting `hdiutil: create failed - No space left on device` on macOS 26 by creating an explicit-size writable `UDRW` HFS+ image (+128 MiB headroom), copying with `ditto`, detaching, and converting to compressed `UDZO`.
