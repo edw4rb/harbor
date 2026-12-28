@@ -23,6 +23,7 @@
 #include "core/internal_network/network.h"
 #include "core/internal_network/sockets.h"
 #include "core/openpak/boot_connection.h"
+#include "core/openpak/private_jamboree.h"
 
 #ifdef YUZU_BUNDLED_OPENSSL
 #include <openssl/cert.h>
@@ -237,8 +238,12 @@ public:
         const auto hooks = Sockets::Dns::GetHooks();
         const std::string console_server = OpenPak::Network::ConsoleServer();
         std::scoped_lock lock{pinned_ca_mutex};
-        X509_STORE* const store = Trust::StoreFor(verify_name, SSL_CTX_get_cert_store(ssl_ctx),
-                                                  pinned_store, hooks, console_server);
+        X509_STORE* store = Trust::StoreFor(verify_name, SSL_CTX_get_cert_store(ssl_ctx),
+                                            pinned_store, hooks, console_server);
+        // The session transport may be dialled by address, without a name.
+        if (pinned_store != nullptr && verify_name == OpenPak::PrivateJamboree::Address) {
+            store = pinned_store;
+        }
         pinned_ca_allowed = store == pinned_store;
         if (pinned_ca_allowed && SSL_set1_verify_cert_store(ssl, store) != 1) {
             LOG_ERROR(Service_SSL, "SSL_set1_verify_cert_store failed");
@@ -633,6 +638,10 @@ void TrustPinnedCa() {
             X509_STORE_free(store);
             store = nullptr;
         }
+    }
+    if (store != nullptr &&
+        Trust::AddPemCaCertificates(store, OpenPak::PrivateJamboree::CaPem) == 0) {
+        LOG_ERROR(Service_SSL, "The private Jamboree CA could not be loaded");
     }
     X509_STORE_free(pinned_store);
     pinned_store = store;

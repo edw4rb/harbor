@@ -10,12 +10,14 @@
 #include "core/hle/service/filesystem/filesystem.h"
 #include "core/hle/service/ssl/cert_store.h"
 #include "core/hle/service/ssl/ssl_backend.h"
+#include "core/hle/service/ssl/ssl_trust.h"
+#include "core/openpak/private_jamboree.h"
 
 namespace Service::SSL {
 
 // https://switchbrew.org/wiki/SSL_services#CertStore
 
-CertStore::CertStore(Core::System& system) {
+CertStore::CertStore(Core::System& system_) : system{system_} {
     constexpr u64 CertStoreDataId = 0x0100000000000800ULL;
 
     auto& fsc = system.GetFileSystemController();
@@ -84,6 +86,11 @@ void CertStore::ApplyPinnedCa() {
     std::vector<u8> der = LoadPinnedCaDer();
     if (der.empty()) {
         return;
+    }
+    // A title that verifies its server itself needs the root of the server it is sent to.
+    if (system.GetApplicationProcessProgramID() == OpenPak::PrivateJamboree::TitleId) {
+        der = Trust::PemCaToDer(OpenPak::PrivateJamboree::CaPem);
+        LOG_INFO(Service_SSL, "Jamboree: system certificate 1033 is the private server's CA");
     }
     auto& entry = m_certs[CaCertificateId::DSTRootCAX3];
     if (entry.der_data == der) {

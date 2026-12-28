@@ -41,6 +41,7 @@ private:
         std::vector<u8> der_data;
     };
 
+    Core::System& system;
     std::map<CaCertificateId, Certificate> m_certs;
 };
 

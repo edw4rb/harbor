@@ -6,6 +6,7 @@
 #endif
 #include "core/openpak/boot_connection.h"
 #include "core/openpak/network_profile.h"
+#include "core/openpak/private_jamboree.h"
 #include "core/openpak/service_hooks.h"
 
 #if __has_include("core/hle/service/sockets/sfdnsres_redirect.h")
@@ -32,6 +33,10 @@ void InstallServiceHooks() {
         .enabled = [] { return Network::Enabled(); },
         .route =
             [](const std::string& host) {
+                if (PrivateJamboree::IsPrivateHost(host)) {
+                    return Dns::RouteAnswer{Dns::Route::Redirect,
+                                            std::string{PrivateJamboree::Address}};
+                }
                 if (NetworkProfile::IsNever(host)) {
                     return Dns::RouteAnswer{Dns::Route::PassThrough, {}};
                 }
