@@ -70,6 +70,23 @@ jobs:
           ccache --version
           cmake --version
 
+      # The runner's own clang is older than its MSVC standard library accepts (STL1000).
+      - name: Install clang 22
+        if: matrix.compiler == 'clang'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = Join-Path $env:RUNNER_TEMP "llvm.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "llvm22"
+          curl.exe -fsSL --retry 3 -o $exe "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash
+          if ($hash -ne "16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c") { throw "LLVM checksum mismatch: $hash" }
+          Start-Process -Wait -FilePath $exe -ArgumentList "/S", "/D=$dir"
+          & "$dir\bin\clang-cl.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$dir\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
       - name: Restore the ccache
         id: ccache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
