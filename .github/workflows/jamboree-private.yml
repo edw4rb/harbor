@@ -1,4 +1,6 @@
-# Unsigned Windows x64 build of the modified branch. Nothing is released; the zip is an artifact.
+# Unsigned Windows x64 builds of the modified branch. Nothing is released; the zips are artifacts.
+# Two compilers, so their speed can be compared. The clang one needs an x86-64-v3 processor.
+# Symbols go up as a separate artifact, for profiling.
 name: Jamboree private build
 on:
   push:
@@ -11,9 +13,21 @@ env:
   ARCH: x86_64
 jobs:
   windows:
-    name: Build Windows x86_64
+    name: Build Windows x86_64 (${{ matrix.compiler }})
     runs-on: windows-latest
     timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: msvc
+            cache: harbor-windows-x86_64-ccache
+            artifact: harbor-jamboree-windows
+            flags: ""
+          - compiler: clang
+            cache: harbor-windows-x86_64-clang-ccache
+            artifact: harbor-jamboree-windows-clang
+            flags: "-DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DYUZU_BUILD_PRESET=v3"
     env:
       ARCH: x86_64
       CCACHE_DIR: ${{ github.workspace }}\.ccache
@@ -61,14 +75,15 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .ccache
-          key: harbor-windows-x86_64-ccache-${{ github.run_id }}
-          restore-keys: harbor-windows-x86_64-ccache-
+          key: ${{ matrix.cache }}-${{ github.run_id }}
+          restore-keys: ${{ matrix.cache }}-
 
       - name: Build and bundle portable Windows desktop
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+          $Flavour = @("${{ matrix.flags }}" -split ' ' | Where-Object { $_ })
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release @Flavour `
             -DUSE_CCACHE=ON `
             -DYUZU_TESTS=OFF -DYUZU_CMD=OFF -DYUZU_ROOM_STANDALONE=OFF `
             -DENABLE_WERROR=OFF `
@@ -128,9 +143,17 @@ jobs:
       - name: Upload the build
         uses: actions/upload-artifact@v4
         with:
-          name: harbor-jamboree-windows
+          name: ${{ matrix.artifact }}
           path: |
             ${{ env.ASSET }}
             ${{ env.SHA_ASSET }}
           retention-days: 14
           if-no-files-found: error
+
+      - name: Upload the symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}-symbols
+          path: build/bin/harbor.pdb
+          retention-days: 14
+          if-no-files-found: warn
