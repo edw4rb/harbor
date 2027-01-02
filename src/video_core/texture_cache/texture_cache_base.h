@@ -266,7 +266,7 @@ public:
     [[nodiscard]] bool IsRescaling() const noexcept;
 
     [[nodiscard]] bool IsRescaling(const ImageViewBase& image_view) const noexcept {
-        if (image_view.type == ImageViewType::Buffer) {
+        if (!has_rescaled_images || image_view.type == ImageViewType::Buffer) {
             return false;
         }
         const ImageBase& image = slot_images[image_view.image_id];
@@ -481,6 +481,7 @@ private:
 
     bool has_deleted_images = false;
     bool is_rescaling = false;
+    bool has_rescaled_images = false; ///< True once any image has been scaled up
     u64 total_used_memory = 0;
     u64 minimum_memory;
     u64 expected_memory;

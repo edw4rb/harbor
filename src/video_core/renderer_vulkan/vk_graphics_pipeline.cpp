@@ -30,7 +30,9 @@
 #include "video_core/gpu_logging/gpu_logging.h"
 #include "common/settings.h"
 
-#if defined(_MSC_VER) && defined(NDEBUG)
+#if defined(__clang__) && defined(NDEBUG)
+#define LAMBDA_FORCEINLINE __attribute__((always_inline))
+#elif defined(_MSC_VER) && defined(NDEBUG)
 #define LAMBDA_FORCEINLINE [[msvc::forceinline]]
 #else
 #define LAMBDA_FORCEINLINE
@@ -408,8 +410,8 @@ bool GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             }
         }
         const auto& cbufs{maxwell3d->state.shader_stages[stage].const_buffers};
-        const auto read_handle{[&](const auto& desc, u32 index) {
-            ASSERT(cbufs[desc.cbuf_index].enabled);
+        const auto read_handle{[&](const auto& desc, u32 index) LAMBDA_FORCEINLINE {
+            DEBUG_ASSERT(cbufs[desc.cbuf_index].enabled);
             const u32 index_offset{index << desc.size_shift};
             const u32 offset{desc.cbuf_offset + index_offset};
             const GPUVAddr addr{cbufs[desc.cbuf_index].address + offset};
@@ -434,7 +436,7 @@ bool GraphicsPipeline::ConfigureImpl(bool is_indexed) {
                                : TexturePair(0, via_header_index);
                 }
                 if (desc.has_secondary) {
-                    ASSERT(cbufs[desc.secondary_cbuf_index].enabled);
+                    DEBUG_ASSERT(cbufs[desc.secondary_cbuf_index].enabled);
                     const u32 second_offset{desc.secondary_cbuf_offset + index_offset};
                     const GPUVAddr separate_addr{cbufs[desc.secondary_cbuf_index].address +
                                                  second_offset};
@@ -465,15 +467,19 @@ bool GraphicsPipeline::ConfigureImpl(bool is_indexed) {
                 add_image(desc, false);
             }
         }
+        // Local copies can stay in registers, unlike variables captured by reference
+        VideoCommon::ImageViewInOut* texture_views{views_out};
+        VideoCommon::SamplerId* texture_samplers{samplers_out};
         for (const auto& desc : info.texture_descriptors) {
             for (u32 index = 0; index < desc.count; ++index) {
                 const auto handle{read_handle(desc, index)};
-                views_out->index = handle.first;
-                ++views_out;
-
-                *(samplers_out++) = texture_cache.GetGraphicsSamplerId(handle.second, descriptor_epoch);
+                (texture_views++)->index = handle.first;
+                *(texture_samplers++) =
+                    texture_cache.GetGraphicsSamplerId(handle.second, descriptor_epoch);
             }
         }
+        views_out = texture_views;
+        samplers_out = texture_samplers;
         if constexpr (Spec::has_images) {
             for (const auto& desc : info.image_descriptors) {
                 add_image(desc, desc.is_written);
