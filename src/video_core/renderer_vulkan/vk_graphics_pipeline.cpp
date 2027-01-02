@@ -387,7 +387,8 @@ bool GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     VideoCommon::SamplerId* samplers_out{samplers.data()};
 
     texture_cache.SynchronizeDescriptors(false);
-    VideoCommon::HostPageCache<>::Reader guest_reader{texture_cache.host_page_cache, *gpu_memory};
+    VideoCommon::HostPageCache<>::Reader<Tegra::MemoryManager> guest_reader{
+        texture_cache.host_page_cache, *gpu_memory};
 
     buffer_cache.SetUniformBuffersState(enabled_uniform_buffer_masks, &uniform_buffer_sizes);
 
