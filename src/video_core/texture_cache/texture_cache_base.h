@@ -155,10 +155,14 @@ public:
     void TickFrame();
 
     /// Return a constant reference to the given image view id
-    [[nodiscard]] const ImageView& GetImageView(ImageViewId id) const noexcept;
+    [[nodiscard]] const ImageView& GetImageView(ImageViewId id) const noexcept {
+        return slot_image_views[id];
+    }
 
     /// Return a reference to the given image view id
-    [[nodiscard]] ImageView& GetImageView(ImageViewId id) noexcept;
+    [[nodiscard]] ImageView& GetImageView(ImageViewId id) noexcept {
+        return slot_image_views[id];
+    }
 
     /// Get the imageview from the graphics descriptor table in the specified index
     [[nodiscard]] ImageView& GetImageView(u32 index) noexcept;
@@ -179,11 +183,14 @@ public:
     SamplerId GetSamplerId(u32 index, bool compute);
 
     /// Return a constant reference to the given sampler id
-    [[nodiscard]] const Sampler& GetSampler(SamplerId id) const noexcept;
+    [[nodiscard]] const Sampler& GetSampler(SamplerId id) const noexcept {
+        return slot_samplers[id];
+    }
 
     /// Return a reference to the given sampler id
-    [[nodiscard]] Sampler& GetSampler(SamplerId id) noexcept;
-
+    [[nodiscard]] Sampler& GetSampler(SamplerId id) noexcept {
+        return slot_samplers[id];
+    }
     /// Refresh the state for graphics/compute image view and sampler descriptors
     void SynchronizeDescriptors(bool compute);
 
@@ -249,7 +256,13 @@ public:
 
     [[nodiscard]] bool IsRescaling() const noexcept;
 
-    [[nodiscard]] bool IsRescaling(const ImageViewBase& image_view) const noexcept;
+    [[nodiscard]] bool IsRescaling(const ImageViewBase& image_view) const noexcept {
+        if (image_view.type == ImageViewType::Buffer) {
+            return false;
+        }
+        const ImageBase& image = slot_images[image_view.image_id];
+        return True(image.flags & ImageFlagBits::Rescaled);
+    }
 
     /// Create channel state.
     void CreateChannel(Tegra::Control::ChannelState& channel) final override;

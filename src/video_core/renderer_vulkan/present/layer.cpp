@@ -192,6 +192,7 @@ void Layer::CreateRawImages(const Device& device, const Tegra::FramebufferConfig
     resource_ticks.resize(image_count);
     raw_images.resize(image_count);
     raw_image_views.resize(image_count);
+    uploaded_frames.assign(image_count, nullptr);
 
     for (size_t i = 0; i < image_count; ++i) {
         raw_images[i] =
@@ -286,6 +287,7 @@ void Layer::ReleaseRawImages() {
         scheduler.Wait(tick);
     }
     raw_images.clear();
+    uploaded_frames.clear();
     buffer.reset();
 }
 
@@ -351,9 +353,18 @@ void Layer::UpdateRawImage(const Tegra::FramebufferConfig& framebuffer, size_t i
         const u64 size = u64{framebuffer.width} * framebuffer.height * 4;
         if (frame && frame->width == framebuffer.width && frame->height == framebuffer.height &&
             frame->rgba.size() >= size) {
+            // Published frames never change, and only this function writes the image
+            if (uploaded_frames[image_index] == frame) {
+                return;
+            }
             std::memcpy(mapped_span.data() + image_offset, frame->rgba.data(), size);
             buffer.Flush();
+            uploaded_frames[image_index] = frame;
+        } else {
+            uploaded_frames[image_index].reset();
         }
+    } else {
+        uploaded_frames[image_index].reset();
     }
     const DAddr framebuffer_addr = framebuffer.address + framebuffer.offset;
     const u8* const host_ptr = host_screen ? nullptr : device_memory.GetPointer<u8>(framebuffer_addr);

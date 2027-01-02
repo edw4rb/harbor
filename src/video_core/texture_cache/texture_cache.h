@@ -193,16 +193,6 @@ void TextureCache<P>::TickFrame() {
 }
 
 template <class P>
-const typename P::ImageView& TextureCache<P>::GetImageView(ImageViewId id) const noexcept {
-    return slot_image_views[id];
-}
-
-template <class P>
-typename P::ImageView& TextureCache<P>::GetImageView(ImageViewId id) noexcept {
-    return slot_image_views[id];
-}
-
-template <class P>
 typename P::ImageView& TextureCache<P>::GetImageView(u32 index) noexcept {
     // Not compute!
     const auto image_view_id = VisitImageView(index, false);
@@ -318,16 +308,6 @@ SamplerId TextureCache<P>::GetSamplerId(u32 index, bool compute) {
         slot.id = FindSampler(slot.descriptor, compute);
     }
     return slot.id;
-}
-
-template <class P>
-const typename P::Sampler& TextureCache<P>::GetSampler(SamplerId id) const noexcept {
-    return slot_samplers[id];
-}
-
-template <class P>
-typename P::Sampler& TextureCache<P>::GetSampler(SamplerId id) noexcept {
-    return slot_samplers[id];
 }
 
 template <class P>
@@ -1014,15 +994,6 @@ ImageId TextureCache<P>::DmaImageId(const Tegra::DMA::ImageOperand& operand, boo
 template <class P>
 bool TextureCache<P>::IsRescaling() const noexcept {
     return is_rescaling;
-}
-
-template <class P>
-bool TextureCache<P>::IsRescaling(const ImageViewBase& image_view) const noexcept {
-    if (image_view.type == ImageViewType::Buffer) {
-        return false;
-    }
-    const ImageBase& image = slot_images[image_view.image_id];
-    return True(image.flags & ImageFlagBits::Rescaled);
 }
 
 template <class P>

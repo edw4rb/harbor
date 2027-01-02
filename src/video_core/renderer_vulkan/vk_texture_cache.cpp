@@ -2878,10 +2878,25 @@ Sampler::Sampler(TextureCacheRuntime& runtime, const Tegra::Texture::TSCEntry& t
     Emplace(VariantKey{});
     // Without budget for custom borders the variant created has another key, and has to be retried
     base_sampler = Find(VariantKey{});
-    // These are the only inputs of MakeKey that can make it return anything but the base key
-    may_need_variant = base_sampler == VK_NULL_HANDLE || has_added_anisotropy ||
-                       has_linear_filtering || has_minmax_reduction || has_custom_border_colors ||
-                       has_srgb_border_color;
+    // Has to cover every case where MakeKey returns anything but the base key
+    sensitive_traits = static_cast<u8>(
+        (base_sampler == VK_NULL_HANDLE ? SAMPLER_TRAIT_ALWAYS : 0) |
+        (has_added_anisotropy ? SAMPLER_TRAIT_NO_ANISOTROPY : 0) |
+        (has_linear_filtering ? SAMPLER_TRAIT_INTEGER : 0) |
+        (has_minmax_reduction ? SAMPLER_TRAIT_NO_MINMAX : 0) |
+        (has_custom_border_colors ? SAMPLER_TRAIT_BORDER_FORMAT : 0) |
+        (has_srgb_border_color ? SAMPLER_TRAIT_SRGB : 0) |
+        (needs_swizzle_mapping ? SAMPLER_TRAIT_SWIZZLED : 0));
+}
+
+u8 ImageView::MakeSamplerTraits() const noexcept {
+    return static_cast<u8>(SAMPLER_TRAIT_ALWAYS |
+                           (!SupportsAnisotropy() ? SAMPLER_TRAIT_NO_ANISOTROPY : 0) |
+                           (IsPixelFormatInteger(format) ? SAMPLER_TRAIT_INTEGER : 0) |
+                           (!SupportsMinmaxFilter() ? SAMPLER_TRAIT_NO_MINMAX : 0) |
+                           (RequiresBorderColorFormat() ? SAMPLER_TRAIT_BORDER_FORMAT : 0) |
+                           (IsPixelFormatSRGB(format) ? SAMPLER_TRAIT_SRGB : 0) |
+                           (!HasIdentitySwizzle() ? SAMPLER_TRAIT_SWIZZLED : 0));
 }
 
 Sampler::VariantKey Sampler::MakeKey(const ImageView& image_view, bool is_depth) const noexcept {
@@ -2975,14 +2990,8 @@ VkSampler Sampler::Emplace(VariantKey key) {
     return *variants.back().sampler;
 }
 
-VkSampler Sampler::HandleFor(const ImageView& image_view, bool is_depth) {
-    if (!may_need_variant) {
-        return base_sampler;
-    }
+VkSampler Sampler::FindVariant(const ImageView& image_view, bool is_depth) {
     VariantKey key = MakeKey(image_view, is_depth);
-    if (base_sampler != VK_NULL_HANDLE && key == VariantKey{}) [[likely]] {
-        return base_sampler;
-    }
     if (variants.size() >= MAX_VARIANTS) {
         key.srgb_border = false;
         key.swizzle = {};

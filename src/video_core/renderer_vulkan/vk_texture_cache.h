@@ -413,6 +413,17 @@ private:
     std::unique_ptr<ImageView> normal_view;
 };
 
+/// Properties of an image view that make some samplers need a variant to read it
+enum SamplerTrait : u8 {
+    SAMPLER_TRAIT_NO_ANISOTROPY = 1 << 0,
+    SAMPLER_TRAIT_INTEGER = 1 << 1,
+    SAMPLER_TRAIT_NO_MINMAX = 1 << 2,
+    SAMPLER_TRAIT_BORDER_FORMAT = 1 << 3,
+    SAMPLER_TRAIT_SRGB = 1 << 4,
+    SAMPLER_TRAIT_SWIZZLED = 1 << 5,
+    SAMPLER_TRAIT_ALWAYS = 1 << 6, ///< Set in every image view
+};
+
 class ImageView : public VideoCommon::ImageViewBase {
 public:
     explicit ImageView(TextureCacheRuntime&, const VideoCommon::ImageViewInfo&, ImageId, Image&);
@@ -477,6 +488,13 @@ public:
         return has_identity_swizzle;
     }
 
+    [[nodiscard]] u8 SamplerTraits() const noexcept {
+        if (sampler_traits == 0) [[unlikely]] {
+            sampler_traits = MakeSamplerTraits();
+        }
+        return sampler_traits;
+    }
+
     [[nodiscard]] GPUVAddr GpuAddr() const noexcept {
         return gpu_addr;
     }
@@ -493,6 +511,10 @@ private:
 
     [[nodiscard]] vk::ImageView MakeView(VkFormat vk_format, VkImageAspectFlags aspect_mask,
                                          std::optional<Shader::TextureType> texture_type = std::nullopt);
+
+    [[nodiscard]] u8 MakeSamplerTraits() const noexcept;
+
+    mutable u8 sampler_traits = 0; ///< Zero until they are first needed
 
     const Device* device = nullptr;
     const SlotVector<Image>* slot_images = nullptr;
@@ -547,7 +569,12 @@ public:
         return *variants.front().sampler;
     }
 
-    [[nodiscard]] VkSampler HandleFor(const ImageView& image_view, bool is_depth);
+    [[nodiscard]] VkSampler HandleFor(const ImageView& image_view, bool is_depth) {
+        if ((image_view.SamplerTraits() & sensitive_traits) == 0) [[likely]] {
+            return base_sampler;
+        }
+        return FindVariant(image_view, is_depth);
+    }
 
 private:
     struct VariantKey {
@@ -572,16 +599,17 @@ private:
 
     static constexpr size_t MAX_VARIANTS = 32;
 
+    /// Variant without changes, and the traits of an image view that may need another one
+    VkSampler base_sampler{VK_NULL_HANDLE};
+    u8 sensitive_traits{SAMPLER_TRAIT_ALWAYS};
+
+    [[nodiscard]] VkSampler FindVariant(const ImageView& image_view, bool is_depth);
     [[nodiscard]] VariantKey MakeKey(const ImageView& image_view, bool is_depth) const noexcept;
     [[nodiscard]] VkSampler Find(const VariantKey& key) const noexcept;
     VkSampler Emplace(VariantKey key);
 
     CustomBorderColorBudget custom_border_color_budget;
     std::vector<Variant> variants;
-
-    /// Variant without changes, null when it could not be created as requested
-    VkSampler base_sampler{VK_NULL_HANDLE};
-    bool may_need_variant{true};
 
     const Device* device_ptr{nullptr};
     VkSamplerCreateInfo base_ci{};

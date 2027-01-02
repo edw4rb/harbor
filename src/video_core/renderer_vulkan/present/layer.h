@@ -6,11 +6,14 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <variant>
+#include <vector>
 
 #include "common/math_util.h"
 #include "video_core/host1x/gpu_device_memory_manager.h"
+#include "video_core/host_screen.h"
 #include "video_core/vulkan_common/vulkan_wrapper.h"
 #include "video_core/renderer_vulkan/present/fsr.h"
 #include "video_core/renderer_vulkan/present/sgsr.h"
@@ -94,6 +97,8 @@ private:
     vk::Buffer buffer{};
     std::vector<vk::Image> raw_images{};
     std::vector<vk::ImageView> raw_image_views{};
+    /// Host frame each raw image holds, null when it holds anything else
+    std::vector<std::shared_ptr<const VideoCore::HostScreen::Frame>> uploaded_frames{};
     u32 raw_width{};
     u32 raw_height{};
     Service::android::PixelFormat pixel_format{};

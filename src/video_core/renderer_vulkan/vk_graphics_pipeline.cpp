@@ -380,11 +380,14 @@ template <typename Spec>
 bool GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     boost::container::small_vector<VideoCommon::ImageViewInOut, 64> views;
     boost::container::small_vector<VideoCommon::SamplerId, 64> samplers;
-    views.reserve(num_image_elements);
-    samplers.reserve(num_textures);
+    // Filled field by field: building each element apart and copying it in stalls on the load
+    views.resize(num_image_elements);
+    samplers.resize(num_textures);
+    VideoCommon::ImageViewInOut* views_out{views.data()};
+    VideoCommon::SamplerId* samplers_out{samplers.data()};
 
     texture_cache.SynchronizeDescriptors(false);
-    auto& page_cache{texture_cache.host_page_cache};
+    VideoCommon::HostPageCache<>::Reader guest_reader{texture_cache.host_page_cache, *gpu_memory};
 
     buffer_cache.SetUniformBuffersState(enabled_uniform_buffer_masks, &uniform_buffer_sizes);
 
@@ -412,13 +415,13 @@ bool GraphicsPipeline::ConfigureImpl(bool is_indexed) {
                           std::is_same_v<decltype(desc), const Shader::TextureBufferDescriptor&>) {
                 if (desc.storage_stride != 0) {
                     const GPUVAddr pointer_addr{addr - index_offset};
-                    const GPUVAddr storage_addr{page_cache.Read<u64>(*gpu_memory, pointer_addr)};
+                    const GPUVAddr storage_addr{guest_reader.Read<u64>(pointer_addr)};
                     const u64 byte_offset = static_cast<u64>(desc.storage_offset) +
                                             static_cast<u64>(index) * desc.storage_stride;
                     const u32 raw =
                         storage_addr != 0 && byte_offset + sizeof(u32) <=
                                                  gpu_memory->GetMemoryLayoutSize(storage_addr)
-                            ? page_cache.Read<u32>(*gpu_memory, storage_addr + byte_offset)
+                            ? guest_reader.Read<u32>(storage_addr + byte_offset)
                             : 0;
                     const auto handle = TexturePair(raw, via_header_index);
                     const u32 sampler_limit =
@@ -433,23 +436,21 @@ bool GraphicsPipeline::ConfigureImpl(bool is_indexed) {
                     const u32 second_offset{desc.secondary_cbuf_offset + index_offset};
                     const GPUVAddr separate_addr{cbufs[desc.secondary_cbuf_index].address +
                                                  second_offset};
-                    const u32 lhs_raw{page_cache.Read<u32>(*gpu_memory, addr) << desc.shift_left};
-                    const u32 rhs_raw{page_cache.Read<u32>(*gpu_memory, separate_addr)
+                    const u32 lhs_raw{guest_reader.Read<u32>(addr) << desc.shift_left};
+                    const u32 rhs_raw{guest_reader.Read<u32>(separate_addr)
                                       << desc.secondary_shift_left};
                     const u32 raw{lhs_raw | rhs_raw};
                     return TexturePair(raw, via_header_index);
                 }
             }
-            return TexturePair(page_cache.Read<u32>(*gpu_memory, addr), via_header_index);
+            return TexturePair(guest_reader.Read<u32>(addr), via_header_index);
         }};
         const auto add_image{[&](const auto& desc, bool blacklist) LAMBDA_FORCEINLINE {
             for (u32 index = 0; index < desc.count; ++index) {
                 const auto handle{read_handle(desc, index)};
-                views.push_back({
-                    .index = handle.first,
-                    .blacklist = blacklist,
-                    .id = {}
-                });
+                views_out->index = handle.first;
+                views_out->blacklist = blacklist;
+                ++views_out;
             }
         }};
         if constexpr (Spec::has_texture_buffers) {
@@ -465,10 +466,10 @@ bool GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         for (const auto& desc : info.texture_descriptors) {
             for (u32 index = 0; index < desc.count; ++index) {
                 const auto handle{read_handle(desc, index)};
-                views.push_back({handle.first});
+                views_out->index = handle.first;
+                ++views_out;
 
-                VideoCommon::SamplerId sampler{texture_cache.GetSamplerId(handle.second, false)};
-                samplers.push_back(sampler);
+                *(samplers_out++) = texture_cache.GetSamplerId(handle.second, false);
             }
         }
         if constexpr (Spec::has_images) {
@@ -494,8 +495,8 @@ bool GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     if constexpr (Spec::enabled_stages[4]) {
         config_stage(4);
     }
-    ASSERT(views.size() == num_image_elements);
-    ASSERT(samplers.size() == num_textures);
+    ASSERT(views_out == views.data() + num_image_elements);
+    ASSERT(samplers_out == samplers.data() + num_textures);
     texture_cache.FillImageViews(std::span(views.data(), views.size()), false, Spec::has_images);
 
     VideoCommon::ImageViewInOut* texture_buffer_it{views.data()};

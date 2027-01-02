@@ -48,21 +48,13 @@ public:
                                               u32 index) noexcept {
         DEBUG_ASSERT(index <= current_limit);
         const GPUVAddr gpu_addr = current_gpu_addr + index * sizeof(T);
-        T descriptor;
-        if (const u8* const host = page_cache.Find(gpu_memory, gpu_addr, sizeof(T))) [[likely]] {
-            std::memcpy(std::addressof(descriptor), host, sizeof(T));
-        } else {
-            gpu_memory.ReadBlockUnsafe(gpu_addr, std::addressof(descriptor), sizeof(T));
-        }
         Slot& slot = slots[index];
-        u64& word = read_descriptors[index / 64];
-        const u64 bit = 1ULL << (index % 64);
-        if ((word & bit) != 0 && descriptor == slot.descriptor) [[likely]] {
+        const bool is_known = (read_descriptors[index / 64] & (1ULL << (index % 64))) != 0;
+        const u8* const host = page_cache.Find(gpu_memory, gpu_addr, sizeof(T));
+        if (is_known && host != nullptr && IsSame(slot.descriptor, host)) [[likely]] {
             return {slot, false};
         }
-        word |= bit;
-        slot.descriptor = descriptor;
-        return {slot, true};
+        return {slot, Update(gpu_memory, gpu_addr, index)};
     }
 
     void Refresh(GPUVAddr gpu_addr, u32 limit) noexcept {
@@ -79,6 +71,36 @@ public:
         slots.resize(num_descriptors);
     }
 
+private:
+    /// Compares in place, this runs for every texture of every draw
+    [[nodiscard]] static bool IsSame(const T& descriptor, const u8* host) noexcept {
+        static_assert(sizeof(descriptor.raw) == sizeof(T) && sizeof(descriptor.raw[0]) == 8);
+        u64 difference = 0;
+        for (size_t i = 0; i < descriptor.raw.size(); ++i) {
+            u64 value;
+            std::memcpy(&value, host + i * sizeof(u64), sizeof(u64));
+            difference |= value ^ descriptor.raw[i];
+        }
+        return difference == 0;
+    }
+
+    /// Reads a descriptor that is unknown, changed or not plainly mapped. Returns true if it is new.
+    [[nodiscard]] bool Update(Tegra::MemoryManager const& gpu_memory, GPUVAddr gpu_addr,
+                              u32 index) noexcept {
+        T descriptor;
+        gpu_memory.ReadBlockUnsafe(gpu_addr, std::addressof(descriptor), sizeof(T));
+        Slot& slot = slots[index];
+        u64& word = read_descriptors[index / 64];
+        const u64 bit = 1ULL << (index % 64);
+        if ((word & bit) != 0 && descriptor == slot.descriptor) {
+            return false;
+        }
+        word |= bit;
+        slot.descriptor = descriptor;
+        return true;
+    }
+
+public:
     std::vector<u64> read_descriptors;
     std::vector<Slot> slots;
     GPUVAddr current_gpu_addr{};

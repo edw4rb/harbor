@@ -68,6 +68,37 @@ public:
         return gpu_memory.template Read<T>(gpu_addr);
     }
 
+    /// Reads for a single draw. Values that share a page are found without a lookup.
+    template <typename MemoryManager>
+    class Reader {
+    public:
+        explicit Reader(HostPageCache& cache_, const MemoryManager& gpu_memory_) noexcept
+            : cache{cache_}, gpu_memory{gpu_memory_} {}
+
+        template <typename T>
+        [[nodiscard]] T Read(u64 gpu_addr) noexcept {
+            const u64 offset = gpu_addr & GUEST_PAGE_MASK;
+            if ((gpu_addr >> GUEST_PAGE_BITS) != page || offset + sizeof(T) > GUEST_PAGE_SIZE)
+                [[unlikely]] {
+                const u8* const found = cache.Find(gpu_memory, gpu_addr, sizeof(T));
+                if (found == nullptr) {
+                    return gpu_memory.template Read<T>(gpu_addr);
+                }
+                page = gpu_addr >> GUEST_PAGE_BITS;
+                host = found - offset;
+            }
+            T value;
+            std::memcpy(&value, host + offset, sizeof(T));
+            return value;
+        }
+
+    private:
+        HostPageCache& cache;
+        const MemoryManager& gpu_memory;
+        u64 page{~0ULL};
+        const u8* host{};
+    };
+
 private:
     std::unique_ptr<std::array<Entry, NUM_ENTRIES>> entries{
         std::make_unique<std::array<Entry, NUM_ENTRIES>>()};
