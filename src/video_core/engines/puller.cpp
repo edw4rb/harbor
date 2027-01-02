@@ -9,6 +9,7 @@
 #include "common/settings.h"
 #include "core/core.h"
 #include "video_core/control/channel_state.h"
+#include "video_core/descriptor_epoch.h"
 #include "video_core/dma_pusher.h"
 #include "video_core/engines/fermi_2d.h"
 #include "video_core/engines/kepler_compute.h"
@@ -67,6 +68,7 @@ void Puller::ProcessFenceActionMethod(DmaPusher& dma_pusher) {
     switch (regs.fence_action.op) {
     case Puller::FenceOperation::Acquire:
         // UNIMPLEMENTED_MSG("Channel Scheduling pending.");
+        VideoCommon::AdvanceDescriptorEpoch();
         // WaitFence(regs.fence_action.syncpoint_id, regs.fence_value);
         dma_pusher.rasterizer->ReleaseFences();
         break;
@@ -114,6 +116,7 @@ void Puller::ProcessSemaphoreTriggerMethod(DmaPusher& dma_pusher) {
                 LOG_ERROR(HW_GPU, "Invalid semaphore operation");
             }
         } while (false);
+        VideoCommon::AdvanceDescriptorEpoch();
     }
 }
 
@@ -135,6 +138,7 @@ void Puller::ProcessSemaphoreAcquire(DmaPusher& dma_pusher) {
         regs.acquire_mode = false;
         regs.acquire_source = false;
     }
+    VideoCommon::AdvanceDescriptorEpoch();
 }
 
 /// Calls a GPU puller method.

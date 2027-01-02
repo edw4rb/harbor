@@ -4,10 +4,13 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+#include <array>
 #include <bitset>
 #include "common/assert.h"
 #include "common/logging.h"
 #include "core/core.h"
+#include "video_core/descriptor_epoch.h"
 #include "video_core/engines/kepler_compute.h"
 #include "video_core/engines/maxwell_3d.h"
 #include "video_core/memory_manager.h"
@@ -15,6 +18,18 @@
 #include "video_core/textures/decoders.h"
 
 namespace Tegra::Engines {
+
+namespace {
+// These registers are not in the compute ones, but both engines have them in the same place
+constexpr std::array<u32, 6> DESCRIPTOR_CACHE_INVALIDATIONS{
+    MAXWELL3D_REG_INDEX(invalidate_sampler_cache),
+    MAXWELL3D_REG_INDEX(invalidate_texture_header_cache),
+    MAXWELL3D_REG_INDEX(invalidate_sampler_cache_lines),
+    MAXWELL3D_REG_INDEX(invalidate_texture_header_cache_lines),
+    MAXWELL3D_REG_INDEX(invalidate_sampler_cache_no_wfi),
+    MAXWELL3D_REG_INDEX(invalidate_texture_header_cache_no_wfi),
+};
+} // Anonymous namespace
 
 KeplerCompute::KeplerCompute(MemoryManager& memory_manager_)
     : memory_manager{memory_manager_}
@@ -24,6 +39,9 @@ KeplerCompute::KeplerCompute(MemoryManager& memory_manager_)
     execution_mask[KEPLER_COMPUTE_REG_INDEX(exec_upload)] = true;
     execution_mask[KEPLER_COMPUTE_REG_INDEX(data_upload)] = true;
     execution_mask[KEPLER_COMPUTE_REG_INDEX(launch)] = true;
+    for (const u32 method : DESCRIPTOR_CACHE_INVALIDATIONS) {
+        execution_mask[method] = true;
+    }
 }
 
 KeplerCompute::~KeplerCompute() = default;
@@ -80,6 +98,10 @@ void KeplerCompute::CallMethod(Core::System& system, u32 method, u32 method_argu
         break;
     }
     default:
+        if (std::ranges::find(DESCRIPTOR_CACHE_INVALIDATIONS, method) !=
+            DESCRIPTOR_CACHE_INVALIDATIONS.end()) {
+            VideoCommon::AdvanceDescriptorEpoch();
+        }
         break;
     }
 }

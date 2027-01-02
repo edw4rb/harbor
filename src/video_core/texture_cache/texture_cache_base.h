@@ -182,6 +182,15 @@ public:
     /// Get the sampler id from the graphics/compute descriptor table in the specified index
     SamplerId GetSamplerId(u32 index, bool compute);
 
+    /// Same as GetSamplerId for graphics, without reading descriptors resolved in the given epoch
+    [[nodiscard]] SamplerId GetGraphicsSamplerId(u32 index, u64 epoch) {
+        if (const SamplerId* const id =
+                channel_state->graphics_sampler_table.FindResolved(index, epoch)) [[likely]] {
+            return *id;
+        }
+        return GetSamplerId(index, false);
+    }
+
     /// Return a constant reference to the given sampler id
     [[nodiscard]] const Sampler& GetSampler(SamplerId id) const noexcept {
         return slot_samplers[id];
@@ -457,6 +466,7 @@ private:
     std::array<ImageId, 8> rt_image_id{};
     ImageId rt_depth_image_id{};
     u64 texture_bindings_serial = 0;
+    u64 last_translation_epoch = 0;
     u64 last_feedback_loop_serial = 0;
     u64 last_feedback_texture_serial = 0;
     bool last_feedback_loop_result = false;

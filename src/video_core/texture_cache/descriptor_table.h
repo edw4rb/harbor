@@ -13,6 +13,7 @@
 #include "common/common_types.h"
 #include "common/div_ceil.h"
 #include "common/assert.h"
+#include "video_core/descriptor_epoch.h"
 #include "video_core/host_page_cache.h"
 #include "video_core/memory_manager.h"
 #include "video_core/rasterizer_interface.h"
@@ -38,6 +39,20 @@ public:
 
     void Invalidate() noexcept {
         std::ranges::fill(read_descriptors, 0);
+        AdvanceDescriptorEpoch();
+    }
+
+    /// Returns the host object of a descriptor resolved during this epoch, or null. Nothing else has
+    /// to be read or prepared to use it.
+    [[nodiscard]] const Id* FindResolved(u32 index, u64 epoch) const noexcept {
+        if (index > current_limit || resolved.empty() || resolved[index].epoch != epoch) {
+            return nullptr;
+        }
+        return &resolved[index].id;
+    }
+
+    void SetResolved(u32 index, u64 epoch, Id id) noexcept {
+        resolved[index] = Resolved{.epoch = epoch, .id = id};
     }
 
     /// Returns the slot of a descriptor and whether it is new or changed in guest memory. The
@@ -69,9 +84,16 @@ public:
         std::fill(read_descriptors.begin(), read_descriptors.begin() + old_size, 0);
         //
         slots.resize(num_descriptors);
+        resolved.resize(num_descriptors);
+        AdvanceDescriptorEpoch();
     }
 
 private:
+    struct Resolved {
+        u64 epoch{}; ///< Zero is never a valid epoch
+        Id id{};
+    };
+
     /// Compares in place, this runs for every texture of every draw
     [[nodiscard]] static bool IsSame(const T& descriptor, const u8* host) noexcept {
         static_assert(sizeof(descriptor.raw) == sizeof(T) && sizeof(descriptor.raw[0]) == 8);
@@ -99,6 +121,8 @@ private:
         slot.descriptor = descriptor;
         return true;
     }
+
+    std::vector<Resolved> resolved;
 
 public:
     std::vector<u64> read_descriptors;

@@ -12,6 +12,7 @@
 #include "common/settings.h"
 #include "core/core.h"
 #include "core/core_timing.h"
+#include "video_core/descriptor_epoch.h"
 #include "video_core/dirty_flags.h"
 #include "video_core/engines/maxwell_3d.h"
 #include "video_core/engines/maxwell_3d.h"
@@ -193,6 +194,12 @@ bool Maxwell3D::IsMethodExecutable(u32 method) {
     case MAXWELL3D_REG_INDEX(inline_data):
     case MAXWELL3D_REG_INDEX(fragment_barrier):
     case MAXWELL3D_REG_INDEX(invalidate_texture_data_cache):
+    case MAXWELL3D_REG_INDEX(invalidate_sampler_cache):
+    case MAXWELL3D_REG_INDEX(invalidate_texture_header_cache):
+    case MAXWELL3D_REG_INDEX(invalidate_sampler_cache_lines):
+    case MAXWELL3D_REG_INDEX(invalidate_texture_header_cache_lines):
+    case MAXWELL3D_REG_INDEX(invalidate_sampler_cache_no_wfi):
+    case MAXWELL3D_REG_INDEX(invalidate_texture_header_cache_no_wfi):
     case MAXWELL3D_REG_INDEX(tiled_cache_barrier):
         return true;
     default:
@@ -363,7 +370,15 @@ void Maxwell3D::ProcessMethodCall(u32 method, u32 argument, u32 nonshadow_argume
         return rasterizer->FragmentBarrier();
     case MAXWELL3D_REG_INDEX(invalidate_texture_data_cache):
         rasterizer->InvalidateGPUCache();
+        VideoCommon::AdvanceDescriptorEpoch();
         return rasterizer->WaitForIdle();
+    case MAXWELL3D_REG_INDEX(invalidate_sampler_cache):
+    case MAXWELL3D_REG_INDEX(invalidate_texture_header_cache):
+    case MAXWELL3D_REG_INDEX(invalidate_sampler_cache_lines):
+    case MAXWELL3D_REG_INDEX(invalidate_texture_header_cache_lines):
+    case MAXWELL3D_REG_INDEX(invalidate_sampler_cache_no_wfi):
+    case MAXWELL3D_REG_INDEX(invalidate_texture_header_cache_no_wfi):
+        return VideoCommon::AdvanceDescriptorEpoch();
     case MAXWELL3D_REG_INDEX(tiled_cache_barrier):
         return rasterizer->TiledCacheBarrier();
     default:

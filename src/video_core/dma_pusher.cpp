@@ -6,6 +6,7 @@
 
 #include "common/settings.h"
 #include "core/core.h"
+#include "video_core/descriptor_epoch.h"
 #include "video_core/dma_pusher.h"
 #include "video_core/engines/maxwell_3d.h"
 #include "video_core/gpu.h"
@@ -31,6 +32,7 @@ DmaPusher::~DmaPusher() = default;
 void DmaPusher::DispatchCalls() {
     dma_pushbuffer_subindex = 0;
     dma_state.is_last_call = true;
+    VideoCommon::AdvanceDescriptorEpoch();
     while (system.IsPoweredOn()) {
         if (!Step()) {
             break;

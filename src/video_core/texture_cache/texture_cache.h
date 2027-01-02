@@ -183,6 +183,8 @@ void TextureCache<P>::TickFrame() {
 
     runtime.TickFrame();
     ++frame_tick;
+    // Images have to be touched again to stay in the cache
+    AdvanceDescriptorEpoch();
 
     if constexpr (IMPLEMENTS_ASYNC_DOWNLOADS) {
         for (auto& buffer : async_buffers_death_ring) {
@@ -214,7 +216,11 @@ void TextureCache<P>::FillImageViews(std::span<ImageViewInOut> views, bool compu
             has_blacklisted = false;
         }
         for (ImageViewInOut& view : views) {
-            view.id = VisitImageView(view.index, compute);
+            const ImageViewId* const resolved =
+                compute ? nullptr
+                        : channel_state->graphics_image_table.FindResolved(view.index,
+                                                                           DescriptorEpoch());
+            view.id = resolved != nullptr ? *resolved : VisitImageView(view.index, compute);
             if (blacklist) {
                 if (view.blacklist && view.id != NULL_IMAGE_VIEW_ID) {
                     const ImageViewBase& image_view = slot_image_views[view.id];
@@ -303,15 +309,23 @@ SamplerId TextureCache<P>::GetSamplerId(u32 index, bool compute) {
         LOG_DEBUG(HW_GPU, "Invalid sampler index={}", index);
         return NULL_SAMPLER_ID;
     }
+    const u64 epoch = DescriptorEpoch();
     auto const [slot, is_new] = table.Read(host_page_cache, *gpu_memory, index);
     if (is_new) {
         slot.id = FindSampler(slot.descriptor, compute);
+    }
+    if (!compute) {
+        table.SetResolved(index, epoch, slot.id);
     }
     return slot.id;
 }
 
 template <class P>
 void TextureCache<P>::SynchronizeDescriptors(bool compute) {
+    if (const u64 epoch = Common::TranslationEpoch(); last_translation_epoch != epoch) {
+        last_translation_epoch = epoch;
+        AdvanceDescriptorEpoch();
+    }
     if (compute) {
         const bool linked_tsc = kepler_compute->launch_description.linked_tsc;
         const u32 tic_limit = kepler_compute->regs.tic.limit;
@@ -520,6 +534,22 @@ ImageViewId TextureCache<P>::VisitImageView(u32 index, bool compute) {
         LOG_DEBUG(HW_GPU, "Invalid image view index={}", index);
         return NULL_IMAGE_VIEW_ID;
     }
+    const u64 epoch = DescriptorEpoch();
+    const auto set_resolved = [&](ImageViewId id) {
+        // An epoch that advanced meanwhile makes this entry stale from the start, as it has to be.
+        // Aliased images are left out: rendering to one of them makes the others need a copy.
+        if (compute) {
+            return;
+        }
+        if (id != NULL_IMAGE_VIEW_ID) {
+            const ImageViewBase& image_view = slot_image_views[id];
+            if (!image_view.IsBuffer() &&
+                !slot_images[image_view.image_id].aliased_images.empty()) {
+                return;
+            }
+        }
+        table.SetResolved(index, epoch, id);
+    };
     // Is new (on the tegra engine side)?
     auto const [slot, is_new] = table.Read(host_page_cache, *gpu_memory, index);
     if (is_new) {
@@ -531,14 +561,17 @@ ImageViewId TextureCache<P>::VisitImageView(u32 index, bool compute) {
                 pair->second = CreateImageView(descriptor);
             PrepareImageView(pair->second, false, false);
             slot.id = pair->second;
+            set_resolved(slot.id);
             return pair->second;
         }
         slot.id = NULL_IMAGE_VIEW_ID;
+        set_resolved(slot.id);
         return NULL_IMAGE_VIEW_ID;
     }
     const ImageViewId id = slot.id;
     if (id != NULL_IMAGE_VIEW_ID)
         PrepareImageView(id, false, false);
+    set_resolved(id);
     return id;
 }
 
@@ -566,6 +599,7 @@ void TextureCache<P>::WriteMemory(DAddr cpu_addr, size_t size) {
             return;
         }
         image.flags |= ImageFlagBits::CpuModified;
+        AdvanceDescriptorEpoch();
         if (True(image.flags & ImageFlagBits::Tracked)) {
             UntrackImage(image, image_id);
         }
@@ -663,6 +697,7 @@ void TextureCache<P>::UnmapGPUMemory(size_t as_id, GPUVAddr gpu_addr, size_t siz
         Image& image = slot_images[id];
         if (False(image.flags & ImageFlagBits::CpuModified)) {
             image.flags |= ImageFlagBits::CpuModified;
+            AdvanceDescriptorEpoch();
             if (True(image.flags & ImageFlagBits::Tracked)) {
                 UntrackImage(image, id);
             }
@@ -1504,6 +1539,8 @@ ImageId TextureCache<P>::InsertImage(const ImageInfo& info, GPUVAddr gpu_addr,
     }
     ASSERT_MSG(cpu_addr, "Tried to insert an image to an invalid gpu_addr={:#x}", gpu_addr);
     const ImageId image_id = JoinImages(info, gpu_addr, *cpu_addr);
+    // Images that overlap the new one may have become aliased
+    AdvanceDescriptorEpoch();
     const Image& image = slot_images[image_id];
     // Using "image.gpu_addr" instead of "gpu_addr" is important because it might be different
     const auto [it, is_new] = image_allocs_table.try_emplace(image.gpu_addr);

@@ -389,6 +389,7 @@ bool GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     texture_cache.SynchronizeDescriptors(false);
     VideoCommon::HostPageCache<>::Reader<Tegra::MemoryManager> guest_reader{
         texture_cache.host_page_cache, *gpu_memory};
+    const u64 descriptor_epoch{VideoCommon::DescriptorEpoch()};
 
     buffer_cache.SetUniformBuffersState(enabled_uniform_buffer_masks, &uniform_buffer_sizes);
 
@@ -470,7 +471,7 @@ bool GraphicsPipeline::ConfigureImpl(bool is_indexed) {
                 views_out->index = handle.first;
                 ++views_out;
 
-                *(samplers_out++) = texture_cache.GetSamplerId(handle.second, false);
+                *(samplers_out++) = texture_cache.GetGraphicsSamplerId(handle.second, descriptor_epoch);
             }
         }
         if constexpr (Spec::has_images) {

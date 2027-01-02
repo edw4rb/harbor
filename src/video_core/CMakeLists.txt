@@ -101,6 +101,7 @@ add_library(video_core STATIC
     invalidation_accumulator.h
     memory_manager.cpp
     host_page_cache.h
+    descriptor_epoch.h
     memory_manager.h
     present.h
     pte_kind.h
