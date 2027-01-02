@@ -151,6 +151,14 @@ if (MSVC AND NOT CXX_CLANG)
     set(CMAKE_EXE_LINKER_FLAGS_DEBUG   "/DEBUG /MANIFEST:NO" CACHE STRING "" FORCE)
     set(CMAKE_EXE_LINKER_FLAGS_RELEASE "/DEBUG /MANIFEST:NO /INCREMENTAL:NO /OPT:REF,ICF" CACHE STRING "" FORCE)
 else()
+    # clang-cl reads the same Windows headers as MSVC and needs the same definitions
+    if (MSVC)
+        add_compile_definitions(_CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE _SCL_SECURE_NO_WARNINGS
+            NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+        # MSVC defines signed overflow in practice, and the code is written against that
+        add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/clang:-fwrapv>)
+    endif()
+
     if (NOT MSVC)
         add_compile_options(
             $<$<COMPILE_LANGUAGE:C,CXX>:-fwrapv>

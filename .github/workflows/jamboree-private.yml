@@ -111,7 +111,7 @@ jobs:
             -DYUZU_USE_BUNDLED_OPENSSL=ON -DYUZU_USE_BUNDLED_SIRIT=ON `
             -DYUZU_DISABLE_LLVM=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build --target yuzu harbor_setup_selftest
+          cmake --build build --target yuzu harbor_setup_selftest -- -k 0 # list every error, not only the first
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ccache -s
           if (Test-Path dist-out) { Remove-Item -Recurse -Force dist-out }
