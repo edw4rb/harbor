@@ -579,6 +579,10 @@ private:
     CustomBorderColorBudget custom_border_color_budget;
     std::vector<Variant> variants;
 
+    /// Variant without changes, null when it could not be created as requested
+    VkSampler base_sampler{VK_NULL_HANDLE};
+    bool may_need_variant{true};
+
     const Device* device_ptr{nullptr};
     VkSamplerCreateInfo base_ci{};
     VkSamplerReductionModeEXT reduction_mode{VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE_EXT};

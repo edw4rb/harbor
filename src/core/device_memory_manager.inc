@@ -20,6 +20,7 @@
 #include "common/div_ceil.h"
 #include "common/scope_exit.h"
 #include "common/settings.h"
+#include "common/translation_epoch.h"
 #include "core/device_memory.h"
 #include "core/device_memory_manager.h"
 #include "core/memory.h"
@@ -235,6 +236,7 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
         impl->multi_dev_address.Register(new_dev, start_id);
     }
     t_slot = {};
+    Common::AdvanceTranslationEpoch();
     if (track) {
         TrackContinuityImpl(address, virtual_address, size, asid);
     }
@@ -269,6 +271,7 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size) {
         }
     }
     t_slot = {};
+    Common::AdvanceTranslationEpoch();
 }
 template <typename Traits>
 void DeviceMemoryManager<Traits>::TrackContinuityImpl(DAddr address, VAddr virtual_address,

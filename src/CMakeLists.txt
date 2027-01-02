@@ -157,6 +157,8 @@ else()
             NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
         # MSVC defines signed overflow in practice, and the code is written against that
         add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/clang:-fwrapv>)
+        # Function names for the profiler. The code stays the same.
+        add_link_options(/DEBUG /OPT:REF /OPT:NOICF /INCREMENTAL:NO)
     endif()
 
     if (NOT MSVC)

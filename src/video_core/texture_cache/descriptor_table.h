@@ -13,14 +13,21 @@
 #include "common/common_types.h"
 #include "common/div_ceil.h"
 #include "common/assert.h"
+#include "video_core/host_page_cache.h"
 #include "video_core/memory_manager.h"
 #include "video_core/rasterizer_interface.h"
 
 namespace VideoCommon {
 
-template <typename T>
+/// Guest descriptors seen so far, each with the host object it was resolved to
+template <typename T, typename Id>
 class DescriptorTable {
 public:
+    struct Slot {
+        T descriptor;
+        Id id;
+    };
+
     [[nodiscard]] bool Synchronize(GPUVAddr gpu_addr, u32 limit) noexcept {
         bool ret = !(current_gpu_addr == gpu_addr && current_limit == limit);
         if (ret) {
@@ -33,21 +40,29 @@ public:
         std::ranges::fill(read_descriptors, 0);
     }
 
-    [[nodiscard]] std::pair<T, bool> Read(Tegra::MemoryManager const& gpu_memory, u32 index) noexcept {
+    /// Returns the slot of a descriptor and whether it is new or changed in guest memory. The
+    /// caller has to store the resolved id of new descriptors.
+    template <typename PageCache>
+    [[nodiscard]] std::pair<Slot&, bool> Read(PageCache& page_cache,
+                                              Tegra::MemoryManager const& gpu_memory,
+                                              u32 index) noexcept {
         DEBUG_ASSERT(index <= current_limit);
         const GPUVAddr gpu_addr = current_gpu_addr + index * sizeof(T);
-        std::pair<T, bool> result;
-        gpu_memory.ReadBlockUnsafe(gpu_addr, std::addressof(result.first), sizeof(T));
-        if ((read_descriptors[index / 64] & (1ULL << (index % 64))) != 0) {
-            result.second = result.first != descriptors[index];
+        T descriptor;
+        if (const u8* const host = page_cache.Find(gpu_memory, gpu_addr, sizeof(T))) [[likely]] {
+            std::memcpy(std::addressof(descriptor), host, sizeof(T));
         } else {
-            read_descriptors[index / 64] |= 1ULL << (index % 64);
-            result.second = true;
+            gpu_memory.ReadBlockUnsafe(gpu_addr, std::addressof(descriptor), sizeof(T));
         }
-        if (result.second) {
-            descriptors[index] = result.first;
+        Slot& slot = slots[index];
+        u64& word = read_descriptors[index / 64];
+        const u64 bit = 1ULL << (index % 64);
+        if ((word & bit) != 0 && descriptor == slot.descriptor) [[likely]] {
+            return {slot, false};
         }
-        return result;
+        word |= bit;
+        slot.descriptor = descriptor;
+        return {slot, true};
     }
 
     void Refresh(GPUVAddr gpu_addr, u32 limit) noexcept {
@@ -61,11 +76,11 @@ public:
         old_size = (std::min)(old_size, read_descriptors.size());
         std::fill(read_descriptors.begin(), read_descriptors.begin() + old_size, 0);
         //
-        descriptors.resize(num_descriptors);
+        slots.resize(num_descriptors);
     }
 
     std::vector<u64> read_descriptors;
-    std::vector<T> descriptors;
+    std::vector<Slot> slots;
     GPUVAddr current_gpu_addr{};
     u32 current_limit{};
 };

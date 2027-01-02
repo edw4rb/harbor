@@ -111,6 +111,7 @@ add_library(
     socket_types.h
     sparse_large_vector.cpp
     sparse_large_vector.h
+    translation_epoch.h
     stb.cpp
     stb.h
     steady_clock.cpp

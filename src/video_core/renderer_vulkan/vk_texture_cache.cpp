@@ -2876,6 +2876,12 @@ Sampler::Sampler(TextureCacheRuntime& runtime, const Tegra::Texture::TSCEntry& t
     };
     variants.reserve(1);
     Emplace(VariantKey{});
+    // Without budget for custom borders the variant created has another key, and has to be retried
+    base_sampler = Find(VariantKey{});
+    // These are the only inputs of MakeKey that can make it return anything but the base key
+    may_need_variant = base_sampler == VK_NULL_HANDLE || has_added_anisotropy ||
+                       has_linear_filtering || has_minmax_reduction || has_custom_border_colors ||
+                       has_srgb_border_color;
 }
 
 Sampler::VariantKey Sampler::MakeKey(const ImageView& image_view, bool is_depth) const noexcept {
@@ -2970,7 +2976,13 @@ VkSampler Sampler::Emplace(VariantKey key) {
 }
 
 VkSampler Sampler::HandleFor(const ImageView& image_view, bool is_depth) {
+    if (!may_need_variant) {
+        return base_sampler;
+    }
     VariantKey key = MakeKey(image_view, is_depth);
+    if (base_sampler != VK_NULL_HANDLE && key == VariantKey{}) [[likely]] {
+        return base_sampler;
+    }
     if (variants.size() >= MAX_VARIANTS) {
         key.srgb_border = false;
         key.swizzle = {};

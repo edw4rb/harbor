@@ -78,6 +78,9 @@ public:
         return GetPointer<T*>(addr);
     }
 
+    /// Host address of the 4 KiB page at a page aligned address, null if it is not plainly mapped.
+    [[nodiscard]] const u8* TranslatePage(GPUVAddr page_addr) const;
+
     /**
      * ReadBlock and WriteBlock are full read and write operations over virtual
      * GPU Memory. It's important to use these when GPU memory may not be continuous

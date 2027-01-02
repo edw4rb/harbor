@@ -100,6 +100,7 @@ add_library(video_core STATIC
     guest_memory.h
     invalidation_accumulator.h
     memory_manager.cpp
+    host_page_cache.h
     memory_manager.h
     present.h
     pte_kind.h
